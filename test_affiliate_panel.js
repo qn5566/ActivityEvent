@@ -37,7 +37,7 @@ test('booking panel initializes, switches markets and builds destination links',
   assert.equal(market.value,'JP');
   assert.equal(city.options.length,22);
   assert.equal(new URL(links[0].href).hostname,'jp.trip.com');
-  assert.equal(extras.children.length,11);
+  assert.ok(extras.children.some(link => link.dataset.partner === 'expedia' && link.href === config.platforms.expedia.url));
   market.value='HK_MO';market.events.change();
   assert.equal(storage.get('twfun-affiliate-region'),'HK_MO');
   assert.equal(panel.lang,'zh-HK');
@@ -49,7 +49,8 @@ test('booking panel initializes, switches markets and builds destination links',
   assert.equal(hotel.searchParams.get('keyword'),'九份');
   market.value='GLOBAL';market.events.change();
   assert.equal(new URL(links[1].href).hostname,'hotels.tpk.lu');
-  assert.equal(extras.children.length,11);
+  assert.equal(new URL(links[0].href).hostname,'www.trip.com');
+  assert.equal(extras.children.length,13);
   market.value='AUTO';market.events.change();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(market.value,'JP');

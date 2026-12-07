@@ -1,11 +1,13 @@
 import json
 import copy
+import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from migrate_affiliate_links import normalize_url, rewrite
@@ -83,6 +85,35 @@ class AffiliateAdminApiTests(unittest.TestCase):
             self.assertIn('affiliate_config.json', json.load(response)['.'])
         with urllib.request.urlopen(self.base + '/api/file?path=affiliate_config.json', timeout=3) as response:
             self.assertEqual(json.load(response)['data'], CONFIG)
+
+    def test_codes_save_updates_published_config_and_rejects_invalid_changes(self):
+        source = Path(__file__).parent
+        codes = json.loads((source / 'affiliate_codes.json').read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as directory, patch.object(admin, 'HERE', directory):
+            root = Path(directory)
+            config_path = root / 'affiliate_config.json'
+            codes_path = root / 'affiliate_codes.json'
+            config_path.write_bytes((source / config_path.name).read_bytes())
+            codes_path.write_bytes((source / codes_path.name).read_bytes())
+            with urllib.request.urlopen(self.base + '/api/files', timeout=3) as response:
+                self.assertIn('affiliate_codes.json', json.load(response)['.'])
+            codes['{{KLOOK_AID}}'] = '987654'
+            codes['{{PLATFORM_EXPEDIA_URL}}'] = 'https://expedia.tpk.lu/new'
+            url = self.base + '/api/file?path=affiliate_codes.json'
+            with urllib.request.urlopen(url, data=json.dumps(codes).encode(), timeout=3) as response:
+                self.assertTrue(json.load(response)['ok'])
+            self.assertEqual(json.loads(codes_path.read_bytes()), codes)
+            published = json.loads(config_path.read_bytes())
+            self.assertEqual(published['tracking']['klookAid'], '987654')
+            self.assertEqual(published['platforms']['expedia']['url'], 'https://expedia.tpk.lu/new')
+            self.assertEqual(published['regions'], CONFIG['regions'])
+
+            invalid = dict(codes, **{'{{KLOOK_AID}}': '{{KLOOK_AID}}'})
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(url, data=json.dumps(invalid).encode(), timeout=3)
+            self.assertEqual(caught.exception.code, 400)
+            self.assertEqual(json.loads(codes_path.read_bytes()), codes)
+            self.assertEqual(json.loads(config_path.read_bytes()), published)
 
     def test_invalid_settings_return_400_before_writing(self):
         request = urllib.request.Request(self.base + '/api/file?path=affiliate_config.json',

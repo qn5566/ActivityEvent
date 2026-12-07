@@ -4,7 +4,7 @@ const config = require('./affiliate_config.json');
 const {regionForCountry, buildLink, languageFallback, detectRegion} = require('./affiliate.js');
 
 test('all specified countries map to their regional markets', () => {
-  for (const [country, market] of Object.entries({TW:'TW', CN:'TW', HK:'HK_MO', MO:'HK_MO', SG:'SG_MY', MY:'SG_MY', JP:'JP', KR:'KR', TH:'TH', VN:'VN', ID:'ID', PH:'SOUTH_ASIA', IN:'SOUTH_ASIA', NP:'SOUTH_ASIA', US:'GLOBAL', DE:'GLOBAL'})) {
+  for (const [country, market] of Object.entries({TW:'TW', CN:'TW', HK:'HK_MO', MO:'HK_MO', SG:'SG_MY', MY:'SG_MY', JP:'JP', KR:'KR', TH:'TH', VN:'VN', ID:'ID', PH:'SOUTH_ASIA', IN:'SOUTH_ASIA', NP:'SOUTH_ASIA', AE:'ASIA', KH:'ASIA', US:'GLOBAL', DE:'GLOBAL'})) {
     assert.equal(regionForCountry(config, country.toLowerCase()), market);
   }
 });
@@ -15,21 +15,34 @@ test('all regional travel categories are HTTPS links with the correct tracking a
       const url = new URL(buildLink(config, key, category));
       assert.equal(url.protocol, 'https:');
       if (url.hostname.endsWith('.trip.com')) {
-        assert.equal(url.hostname, region.tripHost);
+        assert.equal(url.hostname, region.tripHost || config.bookingRoutes.tripFallbackHost);
         for (const [param, value] of Object.entries(config.tracking.trip)) assert.equal(url.searchParams.get(param), value);
         assert.equal(url.searchParams.get('curr'), region.currency);
       }
-      if (url.hostname === 'www.klook.com') {
-        assert.ok(url.pathname.startsWith('/' + region.klookLocale + '/'));
-        assert.equal(url.searchParams.get('aid'), '123436');
-        assert.equal(url.searchParams.get('currency'), region.currency);
-      }
     }
   }
-  assert.equal(new URL(buildLink(config, 'GLOBAL', 'flights')).hostname, 'expedia.tpk.lu');
+  assert.equal(new URL(buildLink(config, 'GLOBAL', 'flights')).hostname, 'www.trip.com');
   assert.equal(new URL(buildLink(config, 'GLOBAL', 'hotel')).hostname, 'hotels.tpk.lu');
   assert.equal(new URL(buildLink(config, 'GLOBAL', 'charter')).hostname, 'viator.tpk.lu');
   assert.equal(new URL(buildLink(config, 'GLOBAL', 'esim')).hostname, 'yesim.tpk.lu');
+});
+
+test('regional partner routes use the configured short link and a usable fallback', () => {
+  const url = key => config.platforms[key].url;
+  assert.equal(buildLink(config, 'TW', 'charter'), url('klook_twd'));
+  assert.equal(buildLink(config, 'TW', 'esim'), url('klook_twd'));
+  assert.equal(buildLink(config, 'JP', 'tour'), url('kkday'));
+  assert.equal(buildLink(config, 'ASIA', 'esim'), url('kkday'));
+  assert.equal(buildLink(config, 'GLOBAL', 'expedia'), url('expedia'));
+  assert.equal(buildLink(config, 'GLOBAL', 'tripadvisor'), url('tripadvisor'));
+  for (const market of Object.keys(config.regions)) {
+    assert.equal(buildLink(config, market, 'transit'), url('transit'));
+    assert.equal(buildLink(config, market, 'carRental'), url('carRental'));
+  }
+  const updated = structuredClone(config);
+  updated.platforms.klook_travelpayouts.url = 'https://tpk.lu/klook-example';
+  assert.equal(buildLink(updated, 'JP', 'charter'), updated.platforms.klook_travelpayouts.url);
+  assert.equal(buildLink(updated, 'GLOBAL', 'charter'), url('viator'));
 });
 
 test('22 cities and specified districts preserve destinations without fabricated IDs', () => {

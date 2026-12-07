@@ -11,13 +11,13 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from admin import detect_format, dump_json
 from update_links import discover_files
-from affiliate_config import validate_config
+from affiliate_config import apply_codes, save_codes
 
 ROOT = Path(__file__).resolve().parent
 URL_PATTERN = re.compile(r'https?://[^\s<>"\']+')
 
 
-def normalize_url(raw, config):
+def normalize_url(raw, config, trip_sub1=None):
     escaped = '&amp;' in raw
     url = raw.replace('&amp;', '&')
     parsed = urlsplit(url)
@@ -27,6 +27,8 @@ def normalize_url(raw, config):
     replacements = {}
     if host == 'trip.com' or host.endswith('.trip.com'):
         replacements = config['tracking']['trip']
+        if trip_sub1 is not None:
+            query = [(key, trip_sub1 if key.lower() == 'trip_sub1' else value) for key, value in query]
     elif host in {'klook.com', 'www.klook.com', 'affiliate.klook.com'}:
         replacements = {'aid': config['tracking']['klookAid']}
         if host == 'affiliate.klook.com' and 'k_site' in params:
@@ -47,34 +49,41 @@ def normalize_url(raw, config):
     return result.replace('&', '&amp;') if escaped else result
 
 
-def rewrite(value, config):
+def rewrite(value, config, trip_sub1=None):
     if isinstance(value, dict):
-        return {key: rewrite(item, config) for key, item in value.items()}
+        return {key: rewrite(item, config, trip_sub1) for key, item in value.items()}
     if isinstance(value, list):
-        return [rewrite(item, config) for item in value]
+        return [rewrite(item, config, trip_sub1) for item in value]
     if isinstance(value, str):
         if value.startswith(('https://', 'http://')) and value.count('https://') + value.count('http://') == 1 and not any(char in value for char in '<>\n"'):
-            return normalize_url(value, config)
-        return URL_PATTERN.sub(lambda match: normalize_url(match[0], config), value)
+            return normalize_url(value, config, trip_sub1)
+        return URL_PATTERN.sub(lambda match: normalize_url(match[0], config, trip_sub1), value)
     return value
 
 
 def migrate(apply=False):
     config = json.loads((ROOT / 'affiliate_config.json').read_text())
-    validate_config(config)
+    codes = json.loads((ROOT / 'affiliate_codes.json').read_text(encoding='utf-8'))
+    updated_config = apply_codes(config, codes)
+    trip_sub1 = codes['{{TRIP_SUB1}}']
     changed = []
+    if updated_config != config:
+        changed.append('affiliate_config.json')
+        if apply:
+            save_codes(ROOT, codes)
+    config = updated_config
     for filename in discover_files():
         path = Path(filename)
         raw = path.read_text(encoding='utf-8')
         if path.suffix == '.json':
             data = json.loads(raw)
-            updated = rewrite(data, config)
+            updated = rewrite(data, config, trip_sub1)
             if updated == data:
                 continue
             minified, indent = detect_format(raw)
             output = dump_json(updated, minified, indent) + '\n'
         else:
-            output = URL_PATTERN.sub(lambda match: normalize_url(match[0], config), raw)
+            output = URL_PATTERN.sub(lambda match: normalize_url(match[0], config, trip_sub1), raw)
             if output == raw:
                 continue
         changed.append(str(path.relative_to(ROOT)))
@@ -86,6 +95,7 @@ def migrate(apply=False):
                    klook_charter_aid=config['tracking']['klookAid'],
                    trip_allianceid=config['tracking']['trip']['Allianceid'],
                    trip_sid=config['tracking']['trip']['SID'],
+                   trip_sub1=trip_sub1,
                    trip_sub3=config['tracking']['trip']['trip_sub3'],
                    trip_flight_sub3=config['tracking']['trip']['trip_sub3'])
     if updated != legacy:

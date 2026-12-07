@@ -4,15 +4,17 @@
 ## 全球分潤分流
 
 官網 `index.html` 與 WordPress 區塊 `taiwan-travel-map.html` 已加入旅程預訂區。
-`affiliate.js` 讀取 `affiliate_config.json`，依 IP 國家分流到台灣／港澳／星馬／日本／韓國／泰越印／南亞／全球；泰、越、印尼各自保留母語與幣別。
+`affiliate.js` 讀取 `affiliate_config.json`，依 IP 國家分流到台灣／港澳／星馬／日本／韓國／泰越印／南亞／其他亞洲／全球；泰、越、印尼各自保留母語與幣別。
 使用者可以手動選擇市場，或選「Automatic / 自動偵測」恢復自動分流。IP 偵測限時 2.5 秒，國家結果快取 24 小時；失敗時依瀏覽器／手機系統語系備援。只快取國家碼與時間，不儲存 IP。
 
-- `affiliate_config.json`：最新帳號、平台網址、區域語系與幣別、22 縣市與雙北指定行政區的共同來源。
-- `links.json`：既有 App／腳本相容參數。Klook 統一 `123436`，Trip 機票與其他服務統一 `trip_sub3=D20272275`。
-- 本機後台可從檔案選單編輯 `affiliate_config.json`；存檔會驗證必要欄位。修改後請執行 `python3 migrate_affiliate_links.py --apply`，更新內容內的舊連結及 `links.json`。不帶 `--apply` 只預覽。
-- 原有 `python3 update_links.py --set KEY=VALUE` 也會同步共同設定中的追蹤參數；主帳號／包車、機票／其他 Trip 的相容別名會一起更新。
+- `affiliate_codes.json` 用 `{{佔位符}}` 作為欄位名稱，值填實際追蹤代號或完整 HTTPS 分潤網址。點後台頂端的「分潤代號與平台連結」按鈕，儲存後會產生官網與 App 可直接讀取的 `affiliate_config.json`。市場、語系、幣別與目的地仍在 `affiliate_config.json` 編輯。
+- Trip.com 共用 `Allianceid`、`SID` 和 `trip_sub3`。舊連結的 `trip_sub1=app` 是來源標籤。Klook 商品與包車共用 `aid`。Travelpayouts、聯盟網及 LinkGo 等平台以整條分潤網址管理。
+- 執行 `python3 migrate_affiliate_links.py --apply` 可同步既有 Trip.com／Klook 連結及相容用的 `links.json`。不帶 `--apply` 只預覽。更換平台短網址時，新設定會用於共用入口；內容內已寫入舊短網址的地方要另外更新。
+- 原有 `python3 update_links.py --set KEY=VALUE` 也會同步分潤代號檔與共用設定。Klook 包車和 Trip 機票的相容別名會一起更新。
 - 全台 22 縣市已逐一核對 Trip.com 官方住宿頁並填入城市 ID；新竹縣／市、嘉義縣／市分開設定，連江縣使用馬祖目的地。台北為 617、新北為 7662；765 是斯圖加特。行政區與景點搜尋仍保留關鍵字。
-- 歐美預設 Expedia／Hotels.com／Viator／Yesim；12Go、Discover Cars、Tripadvisor 及生活服務使用規格提供的原始短鏈。短鏈沒有已確認的目的地參數，因此全球住宿不附加推測的城市參數。
+- 機票各市場優先 Trip.com，Expedia 是「更多旅遊與生活服務」裡的備選。住宿在亞洲用 Trip.com，非亞洲用 Hotels.com，並提供 Tripadvisor 評價比價。Hotels.com 短網址直接開啟聯盟頁面。
+- 行程、包車及體驗在台灣使用已建檔的 AffOne Klook 通道，其他亞洲市場優先採用 `{{PLATFORM_KLOOK_TRAVELPAYOUTS_URL}}`，該欄留空時使用 KKday；非亞洲使用 Viator。網卡在台灣使用 Klook、其他亞洲使用 KKday，非亞洲使用 Yesim。12Go Asia 和 Discover Cars 分別提供交通與租車。
+- 原兩條 Travelpayouts 備用短鏈分別導向 Rakuten Travel 與 Traveloka，保留在分潤代號檔。「分潤代號與平台連結」按鈕可編輯正式 Klook Travelpayouts 網址；平台優先順序可在 `affiliate_config.json` 的 `bookingRoutes` 調整。
 - 幣別參數控制預訂網站的顯示偏好；既有內容的台幣參考價不做匯率換算，最終成交價格／幣別以平台顯示為準。
 - 寵物品牌只提供了追蹤標籤，沒有實際網址，列於 `unconfigured`，待補網址後再開啟。
 

@@ -19,6 +19,7 @@
   header h1 { font-size:16px; margin:0; font-weight:700; }
   header .grow { flex:1; }
   select, button { font-size:13px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:#fff; }
+  #affiliateCodesBtn[aria-current="page"] { background:#eef2ff; border-color:var(--accent); color:var(--accent); }
   button.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); cursor:pointer; font-weight:600; }
   button.primary:disabled { opacity:.5; cursor:not-allowed; }
   #status { font-size:12px; color:var(--muted); }
@@ -110,6 +111,7 @@
 <header>
   <h1>🏷️ ActivityEvent 內容管理</h1>
   <select id="fileSelect" title="選擇檔案"></select>
+  <button id="affiliateCodesBtn" type="button" aria-current="false">分潤代號與平台連結</button>
   <button id="reloadBtn">重新載入</button>
   <button id="saveBtn" class="primary" disabled>💾 存檔</button>
   <span id="status">就緒</span>
@@ -250,6 +252,14 @@ async function api(url, opts){
   return j;
 }
 
+const affiliateCodesPath = 'affiliate_codes.json';
+
+function syncFileNavigation(){
+  const editingCodes = state.path === affiliateCodesPath;
+  $('#fileSelect').value = editingCodes ? '' : state.path;
+  $('#affiliateCodesBtn').setAttribute('aria-current', editingCodes ? 'page' : 'false');
+}
+
 async function loadFiles(){
   state.files = await api('/api/files');
   const sel = $('#fileSelect');
@@ -259,17 +269,20 @@ async function loadFiles(){
     const o = document.createElement('option');
     o.value = value; o.textContent = label; sel.appendChild(o);
   };
+  add('選擇 JSON 檔案', '');
+  sel.options[0].disabled = true;
   for(const dir of langs){
     for(const f of state.files[dir]){
       const rel = (dir === '.' ? f : dir + '/' + f);
-      add(rel, rel);
+      if(rel !== affiliateCodesPath) add(rel, rel);
     }
   }
   // 預設選 zh/rankings.json
   const preferred = new URLSearchParams(location.search).get('file') || 'content/zh/rankings.json';
-  if([...sel.options].some(o => o.value === preferred)) sel.value = preferred;
+  const selected = [...sel.options].find(option => option.value && option.value === preferred);
+  const path = preferred === affiliateCodesPath ? preferred : selected?.value || sel.options[1]?.value;
   renderLangTabs();
-  await loadFile(sel.value);
+  if(path) await loadFile(path);
 }
 
 function renderLangTabs(){
@@ -298,13 +311,17 @@ function switchLang(lang){
 
 async function loadFile(path, options = {}){
   const articleFile=value=>/\/(editorial_reports|michelin_articles)\.json$/.test(value||'');
-  if(state.dirty && (articleFile(state.path) || /\/(michelin|blog|activities|charter|souvenirs|themes)\.json$/.test(state.path || '')) && !confirm('目前內容有未儲存的變更，確定捨棄並載入？')){
-    $('#fileSelect').value = state.path; return;
+  const confirmDiscard = path === affiliateCodesPath || state.path === affiliateCodesPath
+    || articleFile(state.path) || /\/(michelin|blog|activities|charter|souvenirs|themes)\.json$/.test(state.path || '');
+  if(state.dirty && confirmDiscard && !confirm('目前內容有未儲存的變更，確定捨棄並載入？')){
+    syncFileNavigation();
+    return;
   }
   const reportId = articleFile(state.path) ? state.data[state.selectedReport || 0]?.id : null;
   const requestedRestaurantId=options.targetRestaurantId || (state.path?.endsWith('/michelin_articles.json') ? state.data[state.selectedReport ?? 0]?.restaurantId || state.requestedRestaurantId : null);
   const res = await api('/api/file?path=' + encodeURIComponent(path));
   state.path = res.path;
+  syncFileNavigation();
   state.data = res.data;
   state.dirty = false;
   state.selectedTopic = null;
@@ -344,11 +361,23 @@ async function loadFile(path, options = {}){
       state.selectedReport=Math.max(0,index);
     }
   }
-  if(fname === 'affiliate_config.json'){
+  if(fname === affiliateCodesPath || fname === 'affiliate_config.json'){
+    const editingCodes = fname === affiliateCodesPath;
+    const title = editingCodes ? '分潤代號與平台連結' : '全球分潤設定';
+    const hint = editingCodes
+      ? '欄位名稱是佔位符，請在欄位內填入實際代號或完整 HTTPS 連結。Travelpayouts Klook 網址可以留空，其他亞洲市場會使用 KKday。儲存會同步到 affiliate_config.json。既有 Trip.com／Klook 連結可用 python3 migrate_affiliate_links.py --apply 更新。'
+      : '市場、語系、幣別、目的地與 bookingRoutes 平台分流順序在此設定。追蹤代號與平台網址請按上方「分潤代號與平台連結」。';
     $('#topicList').innerHTML = '<p class="hint">官網與 App 共用分潤設定</p>';
-    main.innerHTML = '<div class="card"><h2>全球分潤設定</h2><p class="hint">修改追蹤參數後，請執行 python3 migrate_affiliate_links.py --apply，更新既有內容與 links.json。App 會在下次啟動時讀取已發布的設定。</p><div class="field-grid">'
-      + Object.entries(state.data).map(([key, value]) => genField('', key, value)).join('') + '</div></div>';
+    const fields = editingCodes
+      ? Object.entries(state.data).map(([key, value]) => genField('', key, value))
+      : Object.entries(state.data).filter(([key]) => key !== 'tracking' && key !== 'platforms')
+        .map(([key, value]) => genField('', key, value))
+        .concat(Object.entries(state.data.platforms).map(([key, platform]) => genField('.platforms', key, {name: platform.name})));
+    main.innerHTML = '<div class="card"><h2>' + title + '</h2><p class="hint">' + hint
+      + '</p><div class="field-grid">' + fields.join('') + '</div></div>';
     bindEdits();
+    updateStatus();
+    renderLangTabs();
     return;
   }
   const lang = (state.path && state.path.startsWith('content/')) ? state.path.split('/')[1] : null;
@@ -1742,6 +1771,7 @@ async function save(){
   $('#main').inert = true;
   $('#topicList').inert = true;
   $('#fileSelect').disabled = true;
+  $('#affiliateCodesBtn').disabled = true;
   $('#reloadBtn').disabled = true;
   const s = $('#status');
   $('#saveBtn').disabled = true;
@@ -1767,12 +1797,23 @@ async function save(){
     $('#main').inert = false;
     $('#topicList').inert = false;
     $('#fileSelect').disabled = false;
+    $('#affiliateCodesBtn').disabled = false;
     $('#reloadBtn').disabled = false;
     $('#saveBtn').disabled = !state.dirty;
   }
 }
 
 $('#fileSelect').addEventListener('change', e => loadFile(e.target.value));
+$('#affiliateCodesBtn').addEventListener('click', async ()=>{
+  if(state.path === affiliateCodesPath) return;
+  try{
+    await loadFile(affiliateCodesPath);
+  }catch(error){
+    const status = $('#status');
+    status.textContent = '載入分潤設定失敗：' + error.message;
+    status.className = 'err';
+  }
+});
 $('#reloadBtn').addEventListener('click', ()=> loadFile(state.path));
 $('#saveBtn').addEventListener('click', save);
 

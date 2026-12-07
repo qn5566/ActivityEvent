@@ -7,8 +7,7 @@
 分潤參數原本被寫死、重複散落在 11 種語言的 content/<lang>/*.json 以及
 klook/ 的來源檔裡，改一個 ID 得手動全域取代、容易漏。
 
-此腳本配合專案根目錄的 links.json（單一來源），只需改一個值即可一次重寫
-所有檔案。
+此腳本以 links.json 的相容參數找到舊值，並同步更新分潤代號與共用設定。
 
 用法
 ----
@@ -24,6 +23,9 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
+
+from affiliate_config import apply_codes, save_codes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LINKS_PATH = os.path.join(HERE, "links.json")
@@ -126,8 +128,24 @@ def do_set(key, new_value, dry_run):
     if key not in PARAM_OF_KEY:
         sys.exit("錯誤：未知的 key「%s」，可用：%s" % (key, ", ".join(PARAM_OF_KEY)))
     param = PARAM_OF_KEY[key]
+    root = Path(HERE)
+    codes = json.loads((root / 'affiliate_codes.json').read_text(encoding='utf-8'))
+    config = json.loads((root / 'affiliate_config.json').read_text(encoding='utf-8'))
+    placeholder = {
+        'aid': '{{KLOOK_AID}}',
+        'Allianceid': '{{TRIP_ALLIANCE_ID}}',
+        'SID': '{{TRIP_SID}}',
+        'trip_sub1': '{{TRIP_SUB1}}',
+        'trip_sub3': '{{TRIP_SUB3}}',
+    }[param]
+    already_configured = codes[placeholder] == new_value and apply_codes(config, codes) == config
+    codes[placeholder] = new_value
+    try:
+        apply_codes(config, codes)
+    except ValueError as exc:
+        sys.exit(str(exc))
     old_value = links[key]
-    if old_value == new_value:
+    if old_value == new_value and already_configured:
         print("無需變更：%s 已是 %s=%s" % (key, param, new_value))
         return
     token_old = "%s=%s" % (param, old_value)
@@ -138,7 +156,7 @@ def do_set(key, new_value, dry_run):
     for path in discover_files():
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
-        n = text.count(token_old)
+        n = text.count(token_old) if token_old != token_new else 0
         if n == 0:
             continue
         total += n
@@ -160,18 +178,8 @@ def do_set(key, new_value, dry_run):
         }
         for alias in aliases.get(key, (key,)):
             links[alias] = new_value
+        save_codes(root, codes)
         save_links(links)
-        config_path = os.path.join(HERE, "affiliate_config.json")
-        if os.path.isfile(config_path):
-            with open(config_path, encoding="utf-8") as fh:
-                config = json.load(fh)
-            if key.startswith("klook_"):
-                config["tracking"]["klookAid"] = new_value
-            elif key != "trip_sub1":
-                config["tracking"]["trip"][param] = new_value
-            with open(config_path, "w", encoding="utf-8") as fh:
-                json.dump(config, fh, ensure_ascii=False, indent=2)
-                fh.write("\n")
         print("已更新 links.json：%s = %s" % (key, new_value))
 
 

@@ -8,12 +8,15 @@
 
   function buildLink(config, regionKey, category, destination = {}) {
     const region = config.regions[regionKey] || config.regions.GLOBAL;
-    const platform = key => config.platforms[key].url;
-    if (category === 'carRental' || category === 'transit' && !['JP', 'KR'].includes(regionKey)) return platform(category);
-    if (!region.tripHost) return platform({flights:'expedia', hotel:'hotels', charter:'viator', tour:'viator', esim:'esim', transit:'transit'}[category] || category);
-    if (category === 'flights' || category === 'hotel' || category === 'transit' && regionKey === 'JP') {
-      const path = {flights:'/flights/', hotel:'/hotels/list', transit:'/trains/taiwan-high-speed-rail/'}[category];
-      const url = new URL('https://' + region.tripHost + path);
+    const routeKey = category === 'tour' ? 'charter' : category;
+    const routes = config.bookingRoutes;
+    const group = regionKey === 'TW' ? 'TW' : region.tripHost ? 'ASIA' : 'GLOBAL';
+    const choices = routes[group][routeKey] || routes.ASIA[routeKey] || [routeKey];
+    const target = choices.find(key => key === 'trip' || config.platforms[key]?.url);
+    if (target === 'trip') {
+      const path = {flights:'/flights/', hotel:'/hotels/list'}[routeKey];
+      const host = region.tripHost || routes.tripFallbackHost;
+      const url = new URL('https://' + host + path);
       Object.entries(config.tracking.trip).forEach(([key, value]) => url.searchParams.set(key, value));
       url.searchParams.set('curr', region.currency);
       if (category === 'hotel') {
@@ -25,16 +28,7 @@
       }
       return url.href;
     }
-    if (['charter','tour','esim','transit'].includes(category)) {
-      const queries = {charter:'Taiwan Private Car Charter', tour:'Taiwan Day Tour', esim:'Taiwan eSIM'};
-      const path = category === 'transit' ? '/activity/382-thsr-3-day-pass-taipei/' : '/search/result/';
-      const url = new URL('https://www.klook.com/' + region.klookLocale + path);
-      if (queries[category]) url.searchParams.set('query', queries[category]);
-      url.searchParams.set('aid', config.tracking.klookAid);
-      url.searchParams.set('currency', region.currency);
-      return url.href;
-    }
-    return platform(category);
+    return config.platforms[target]?.url || '';
   }
 
   function languageFallback(config, language) {
@@ -79,7 +73,7 @@
     vi:['Đặt chuyến đi','Khu vực và tiền tệ','Điểm đến','Quận','Tất cả','Vé máy bay','Khách sạn','Tour riêng','eSIM','Vé di chuyển','Thuê xe','So sánh đánh giá','Một số liên kết là liên kết tiếp thị. Đặt dịch vụ giúp hỗ trợ chúng tôi.','Giá và tiền tệ cuối cùng do nền tảng đặt dịch vụ hiển thị.'],
     id:['Pesan perjalanan','Wilayah & mata uang','Tujuan','Distrik','Semua','Penerbangan','Hotel','Tur pribadi','eSIM','Transportasi','Sewa mobil','Bandingkan ulasan','Sebagian tautan adalah tautan afiliasi. Pemesanan mendukung kami.','Harga dan mata uang akhir ditampilkan di platform pemesanan.']
   };
-  const partnerNames = {kkday:['亞洲體驗','Asia experiences'], dining:['餐券與訂餐','Dining'], souvenirs:['生鮮伴手禮','Food & gifts'], camping:['露營食材','Camping food'], drugstore:['藥妝','Beauty & drugstores'], design:['生活選物','Design & lifestyle'], health:['保健食品','Health supplements'], owlting:['在地體驗','Local experiences'], delivery:['美食外送','Food delivery'], education:['教育學習','Learning'], english:['學英文','Learn English']};
+  const partnerNames = {expedia:['Expedia 機票備選','Expedia flights'], esim:['Yesim 國際 eSIM','Yesim international eSIM'], kkday:['亞洲體驗','Asia experiences'], dining:['餐券與訂餐','Dining'], souvenirs:['生鮮伴手禮','Food & gifts'], camping:['露營食材','Camping food'], drugstore:['藥妝','Beauty & drugstores'], design:['生活選物','Design & lifestyle'], health:['保健食品','Health supplements'], owlting:['在地體驗','Local experiences'], delivery:['美食外送','Food delivery'], education:['教育學習','Learning'], english:['學英文','Learn English']};
 
   async function init() {
     const panel = document.querySelector('[data-affiliate-panel]');
@@ -88,6 +82,7 @@
     const configUrl = panel.dataset.configUrl || new URL('affiliate_config.json', script?.src || document.baseURI).href;
     let config;
     try { config = await fetchJson(configUrl, 4000); } catch (_) { return; }
+    if (!config?.bookingRoutes) return;
     let storage;
     try { storage = scope.localStorage; } catch (_) {}
     let selected = languageFallback(config, navigator.language);

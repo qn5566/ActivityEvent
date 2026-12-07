@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 
 from admin_translation import AddedContentTranslator
-from affiliate_config import validate_config
+from affiliate_config import apply_codes, save_codes, validate_config
 from editorial_reports import prepare_reports
 from michelin_articles import prepare_articles
 
@@ -46,6 +46,7 @@ ALLOWED_ROOT_FILES = {
     "links.json",
     "info.json",
     "affiliate_config.json",
+    "affiliate_codes.json",
 }
 
 # 這些檔在 11 種語言間完全一樣（無翻譯），存檔時「整份」同步到其他語言。
@@ -444,11 +445,21 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(raw.decode("utf-8"))
             except Exception as exc:  # noqa: BLE001
                 return self._send(400, {"error": "JSON 解析失敗：%s" % exc})
-            if rel == "affiliate_config.json":
+            if rel in {"affiliate_config.json", "affiliate_codes.json"}:
+                config_path = os.path.join(HERE, "affiliate_config.json")
                 try:
+                    if rel == "affiliate_codes.json":
+                        save_codes(HERE, data)
+                        return self._send(200, {"ok": True, "path": rel, "synced": []})
                     validate_config(data)
+                    with open(os.path.join(HERE, "affiliate_codes.json"), encoding="utf-8") as fh:
+                        codes = json.load(fh)
+                    if apply_codes(data, codes) != data:
+                        raise ValueError("追蹤代號與平台網址請在 affiliate_codes.json 修改")
                 except ValueError as exc:
                     return self._send(400, {"error": str(exc)})
+                except OSError as exc:
+                    return self._send(500, {"error": "分潤設定讀寫失敗：%s" % exc})
             if rel.startswith('content/') and rel.endswith('/editorial_reports.json'):
                 try:
                     prepare_reports(data, rel.split('/')[1])
