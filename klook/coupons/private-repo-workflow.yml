@@ -1,0 +1,44 @@
+name: Refresh Klook coupons
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: klook-coupon-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event.repository.private && github.ref_name == github.event.repository.default_branch
+    runs-on: [self-hosted, klook-coupons]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout ActivityEvent
+        uses: actions/checkout@v4
+        with:
+          repository: qn5566/ActivityEvent
+          ref: main
+          token: ${{ secrets.ACTIVITYEVENT_WRITE_TOKEN }}
+
+      - name: Export Taiwan coupons
+        env:
+          KLOOK_COUPON_PYTHON: ${{ vars.KLOOK_COUPON_PYTHON }}
+        run: |
+          "${KLOOK_COUPON_PYTHON:?Set KLOOK_COUPON_PYTHON to the absolute path of the runner venv Python}" \
+            klook/coupons/download_coupons.py --output klook/coupons/affiliate_coupons.json
+
+      - name: Publish changed coupon data
+        run: |
+          git add -- klook/coupons/affiliate_coupons.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'Update Klook Taiwan coupons'
+          git pull --rebase origin main
+          git push origin HEAD:main

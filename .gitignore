@@ -21,3 +21,6 @@ content/translate.log
 content/.offline_translate.lock
 content/*.json.tmp
 content/*.out
+
+# Klook 原始優惠碼匯出
+klook/coupons/affiliate_coupons.csv
