@@ -37,9 +37,35 @@ python3 build_affiliate_catalog.py --apply
 
 API 批次產生連結前，先確認此專案的 Project ID（trs）、Marker 與品牌加入狀態。來源碼及公開 JSON 保存可公開的推薦網址。API Token 使用本機環境變數或後端私有設定。
 
+### 本機批次轉換
+
+已確認 ActivityEvent 使用 Project ID `617034`、Marker `801416`。將 Token 設定為本機環境變數 `TRAVELPAYOUTS_TOKEN`，再執行以下命令。
+
+```sh
+# 預覽待處理數量
+python3 scripts/convert_travelpayouts.py --market TW --trs 617034 --marker 801416
+
+# 本機直接呼叫 API，每批最多 10 個、請求間隔 2 秒
+python3 scripts/convert_travelpayouts.py --market TW --trs 617034 --marker 801416 --batch-size 10 --delay 2 --apply
+
+# 一次處理設定中的全部市場，已設定的項目沿用現有網址
+python3 scripts/convert_travelpayouts.py --all-markets --trs 617034 --marker 801416 --batch-size 10 --delay 1 --apply
+```
+
+未指定批次與延遲時，預設每批 3 個、間隔 10 秒。程式於本機執行，備份、Log、CSV、摘要及成功快取保存於 `data/travelpayouts_runs/`。已設定市場網址的項目會略過，失敗項目保留原有連結與市場設定。每批完成後寫入對照表，中斷後重新執行可沿用成功結果與快取。HTTP 429 會依 Retry-After 等待重試。
+
+各市場的 Klook 目標會依 `klookLocale` 與 `currency` 設定語系和幣別。Trip.com 使用對應的 `tripHost` 與 `curr`。商品、日期、航線與搜尋參數保留於目標網址。Sub ID 使用「商品代號-市場代號」，方便分市場查看成效。不同代號在語系轉換後對應同一網址時，會分開請求以正確對應各自的追蹤標記。
+
+`--all-markets` 會逐一處理所有已設定市場，每個市場各有備份與報告，最後另產生 `*-ALL/summary.json` 與彙總 CSV。既有已設定市場網址會沿用，所以再次執行時可接續尚未完成的項目。
+
+更新網站使用的共用資料時，將 `affiliate_links.json` 發布至 ActivityEvent 的 main 分支。正式內容網站會讀取這份檔案。App 的 `assets/affiliate_links.json` 作為內附備援，發布新版時一併同步。
+
+2026-12-14 TW 批次完成，新增 926 筆 Klook 推薦連結，加上先前 1 筆測試連結，共 927 筆 TW 設定。14 筆 Trip.com 回傳 `trs is not subscribed for brand`，已保留既有連結並記錄失敗原因。完整報告與原始對照表備份位於 `data/travelpayouts_runs/20261214-124558-TW/`。網站解析測試涵蓋 927 個固定代號、931 個 TW 原網址對應及 945 個 JP 備援網址。App 內附對照表已同步，Flutter 驗證依該專案規範待明確要求後執行。
+
 ### 發布
 
-- 網站一併部署 `affiliate.js`、`affiliate_config.json`、`affiliate_links.json`。
+- ActivityEvent 自身介紹頁一併部署 `affiliate.js`、`affiliate_config.json`、`affiliate_links.json`。
+- 正式內容網站 `https://taiwantravelinfo.github.io/` 使用相鄰的 `taiwan-travel` 專案，部署該專案的 `js/affiliate-market.js`。它從本專案 main 分支讀取 `affiliate_links.json`，包含動態內容、既有 href、固定代號與 `window.open` 的市場推薦連結解析。
 - App 已加入對照表載入與解析，發布新版後可使用此功能。網址更新可由遠端對照表取得，新增代號時也需更新 App 內附的 `assets/affiliate_links.json`，提供離線備援。
 - 網站解析器已通過 JavaScript 測試，盤點工具已通過 Python 測試。
 - Flutter 依該專案 AGENTS.md，這次修改後的格式化、分析、測試與建置待使用者明確要求時執行。
@@ -90,6 +116,14 @@ python3 scripts/install_travelpayouts.py --check
 3. 在瀏覽器 Network 搜尋 `tpembars.com`，確認指定網址有發出請求並檢查回應狀態。Console 檢查 `document.querySelectorAll('script[src="https://tpembars.com/NjE3MDM0.js?t=617034"]').length`，預期為 1。
 4. 部署更新後的 `index.html`。WordPress 使用者需更新自訂 HTML 區塊，或透過既有可執行 JavaScript 的佈景主題／外掛安裝同一段程式，並清除頁面快取。部分 WordPress 帳號或編輯器會過濾 script，請在發布頁重新驗證。
 5. 到正式網域重做 Network 檢查，並在 Travelpayouts 後台確認對應網站／專案及啟用狀態。遠端載入成功與收益產生需分別確認，收益需有符合合作方案條件的轉換。
+
+## 2026-12-14 全市場轉換結果
+
+已完成 TW、HK_MO、SG_MY、JP、KR、TH、VN、ID、SOUTH_ASIA、ASIA、GLOBAL 共 11 個市場。每個市場有 927 筆 Klook 推薦網址，合計 10,197 筆，其中本次新增海外市場網址 9,270 筆。
+
+14 個 Trip.com 項目在各市場皆回報 `trs is not subscribed for brand`，保留既有連結。需先在 Travelpayouts 為此專案加入 Trip.com 合作計畫，再重跑轉換。
+
+本次備份與分市場報告位於 `data/travelpayouts_runs/`，彙總報告為 `20261214-131958-458056-ALL/report.csv`。網站發布時請將更新的 `affiliate_links.json` 上傳至 ActivityEvent 的 `main` 分支。App 的內建資料同步至相鄰 Flutter 專案，需隨 App 新版本發布。
 
 ## 準備狀態
 

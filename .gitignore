@@ -22,5 +22,8 @@ content/.offline_translate.lock
 content/*.json.tmp
 content/*.out
 
+# 本機分潤轉換的備份、進度與成功快取
+data/travelpayouts_runs/
+
 # Klook 原始優惠碼匯出
 klook/coupons/affiliate_coupons.csv
