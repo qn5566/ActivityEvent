@@ -1,6 +1,45 @@
 /* Shared affiliate configuration: affiliate_config.json. No automatic navigation. */
 (function (scope) {
   'use strict';
+  function resolveCatalogLink(catalog, market, raw) {
+    const original = String(raw || '').replace(/&amp;/g, '&');
+    const reference = original.startsWith('affiliate:');
+    const key = reference ? original.slice('affiliate:'.length) : catalog?.aliases?.[original];
+    const entry = catalog?.version === 1 ? catalog.links?.[key] : null;
+    if (!entry) return reference ? '' : raw;
+    const preferred = entry.markets?.[market] || entry.markets?.DEFAULT;
+    if (preferred) {
+      try {
+        const url = new URL(preferred);
+        if (url.protocol === 'https:' && !url.username && !url.password) return preferred;
+      } catch (_) {}
+    }
+    if (!reference) return raw;
+    try {
+      const fallback = new URL(entry.originalUrl);
+      if (['http:', 'https:'].includes(fallback.protocol) && !fallback.username && !fallback.password) return entry.originalUrl;
+    } catch (_) {}
+    return '';
+  }
+
+  function bindCatalogLinks(catalog, market) {
+    const resolve = event => {
+      const anchor = event.target?.closest?.('a[href]');
+      if (!anchor) return;
+      const raw = anchor.dataset.affiliateOriginalHref || anchor.getAttribute('href');
+      const resolved = resolveCatalogLink(catalog, market(), raw);
+      if (resolved && resolved !== raw) {
+        anchor.dataset.affiliateOriginalHref = raw;
+        anchor.href = resolved;
+      } else if (anchor.dataset.affiliateOriginalHref && resolved) {
+        anchor.href = resolved;
+      } else if (!resolved && raw?.startsWith('affiliate:')) {
+        event.preventDefault();
+      }
+    };
+    for (const event of ['pointerdown', 'focusin', 'click', 'auxclick']) document.addEventListener(event, resolve, true);
+  }
+
   function regionForCountry(config, country) {
     country = String(country || '').toUpperCase();
     return Object.keys(config.regions).find(key => config.regions[key].countries.includes(country)) || 'GLOBAL';
@@ -77,15 +116,22 @@
 
   async function init() {
     const panel = document.querySelector('[data-affiliate-panel]');
-    if (!panel) return;
     const script = document.querySelector('script[src*="affiliate.js"]');
-    const configUrl = panel.dataset.configUrl || new URL('affiliate_config.json', script?.src || document.baseURI).href;
+    const configUrl = panel?.dataset.configUrl || new URL('affiliate_config.json', script?.src || document.baseURI).href;
     let config;
     try { config = await fetchJson(configUrl, 4000); } catch (_) { return; }
     if (!config?.bookingRoutes) return;
     let storage;
     try { storage = scope.localStorage; } catch (_) {}
     let selected = languageFallback(config, navigator.language);
+    const catalogUrl = new URL('affiliate_links.json', configUrl).href;
+    let catalog;
+    try { catalog = await fetchJson(catalogUrl, 4000); } catch (_) { catalog = null; }
+    bindCatalogLinks(catalog, () => selected);
+    if (!panel) {
+      selected = await detectRegion(config, navigator.language, storage);
+      return;
+    }
     let interacted = false;
     let revision = 0;
     const market = panel.querySelector('[data-market]');
@@ -147,7 +193,7 @@
     if (!interacted) { selected = detected; render(); }
   }
 
-  const api = {regionForCountry, buildLink, languageFallback, detectRegion};
+  const api = {regionForCountry, buildLink, languageFallback, detectRegion, resolveCatalogLink};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   scope.TaiwanAffiliate = api;
   if (typeof document !== 'undefined') {

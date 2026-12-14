@@ -2,6 +2,25 @@ const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const config = require('./affiliate_config.json');
 const {regionForCountry, buildLink, languageFallback, detectRegion} = require('./affiliate.js');
+const {resolveCatalogLink} = require('./affiliate.js');
+
+test('catalog aliases and fixed keys share market overrides and retain legacy fallbacks', () => {
+  const original = 'https://www.klook.com/activity/9909/?aid=123&currency=TWD';
+  const catalog = {version:1, aliases:{[original]:'klook-test'}, links:{'klook-test':{
+    originalUrl:original, markets:{JP:'https://klook.tpk.lu/japan'}
+  }}};
+  assert.equal(resolveCatalogLink(catalog, 'JP', original), 'https://klook.tpk.lu/japan');
+  assert.equal(resolveCatalogLink(catalog, 'JP', 'affiliate:klook-test'), 'https://klook.tpk.lu/japan');
+  assert.equal(resolveCatalogLink(catalog, 'TW', original), original);
+  assert.equal(resolveCatalogLink(catalog, 'TW', 'affiliate:klook-test'), original);
+  assert.equal(resolveCatalogLink(catalog, 'JP', original.replace('&', '&amp;')), 'https://klook.tpk.lu/japan');
+  catalog.links['klook-test'].markets.DEFAULT = 'https://klook.tpk.lu/default';
+  assert.equal(resolveCatalogLink(catalog, 'KR', original), 'https://klook.tpk.lu/default');
+  catalog.links['klook-test'].markets.JP = 'javascript:alert(1)';
+  assert.equal(resolveCatalogLink(catalog, 'JP', original), original);
+  assert.equal(resolveCatalogLink(null, 'JP', original), original);
+  assert.equal(resolveCatalogLink(catalog, 'JP', 'affiliate:missing'), '');
+});
 
 test('all specified countries map to their regional markets', () => {
   for (const [country, market] of Object.entries({TW:'TW', CN:'TW', HK:'HK_MO', MO:'HK_MO', SG:'SG_MY', MY:'SG_MY', JP:'JP', KR:'KR', TH:'TH', VN:'VN', ID:'ID', PH:'SOUTH_ASIA', IN:'SOUTH_ASIA', NP:'SOUTH_ASIA', AE:'ASIA', KH:'ASIA', US:'GLOBAL', DE:'GLOBAL'})) {
