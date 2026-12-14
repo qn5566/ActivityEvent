@@ -15,7 +15,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-BASE_URL = "https://media.taiwan.net.tw/XMLReleaseALL_public/v2.0/Zh_tw"
+BASE_URL = "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw"
 KINDS = ("Attraction", "Event", "Restaurant")
 # 目錄名稱：Google Translation API 的目標語言代碼
 LANGUAGES = {
@@ -164,6 +164,23 @@ def main():
             check_zip(path, kind)
             source_paths[kind] = path
 
+        # 先解析所有來源，確認翻譯所需的五份 JSON 都存在才替換資料。
+        from translate import ZIP_GROUPS
+
+        source_json = staged / "zh"
+        source_json.mkdir()
+        for source in source_paths.values():
+            documents = read_json_files(source)
+            for filename in ZIP_GROUPS[source.name]:
+                matches = [value for name, value in documents.items()
+                           if name.rsplit("/", 1)[-1] == filename]
+                if len(matches) != 1 or not isinstance(matches[0], dict):
+                    raise ValueError(f"{source}: 缺少或重複 {filename}")
+                (source_json / filename).write_text(
+                    json.dumps(matches[0], ensure_ascii=False, separators=(",", ":")) + "\n",
+                    encoding="utf-8",
+                )
+
         if not args.source_only:
             datasets = {kind: read_json_files(path) for kind, path in source_paths.items()}
             texts = set()
@@ -185,6 +202,9 @@ def main():
 
         for source in source_paths.values():
             source.replace(data_dir / source.name)
+        (data_dir / "zh").mkdir(exist_ok=True)
+        for path in source_json.iterdir():
+            path.replace(data_dir / "zh" / path.name)
         for folder in ([] if args.source_only else args.languages):
             destination_dir = data_dir / folder
             destination_dir.mkdir(exist_ok=True)

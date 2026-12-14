@@ -38,25 +38,26 @@ echo "===== [4/6] 檢查並下載語言模型 ====="
 "$PY" - <<'PYEOF'
 import argostranslate.package as ap
 import argostranslate.translate as at
-installed = {l.code for l in at.get_installed_languages()}
-need = {"zh", "en", "ja", "ko", "th", "vi", "tl", "ms", "id", "hi", "es"}
-missing = need - installed
+installed = {(p.from_code, p.to_code) for p in ap.get_installed_packages()}
+pairs = [("zh","en"),("en","ja"),("en","ko"),("en","th"),("en","vi"),
+         ("en","tl"),("en","ms"),("en","id"),("en","hi"),("en","es")]
+missing = set(pairs) - installed
 if not missing:
     print("✅ 語言模型已齊全")
 else:
     print(f"下載 {len(missing)} 個缺失的語言模型（需連網，每個數十 MB）...")
     ap.update_package_index()
     pkgs = ap.get_available_packages()
-    pairs = [("zh","en"),("en","ja"),("en","ko"),("en","th"),("en","vi"),
-             ("en","tl"),("en","ms"),("en","id"),("en","hi"),("en","es")]
     for f, t in pairs:
-        if f in installed and t in installed:
+        if (f, t) in installed:
             continue
         cands = [x for x in pkgs if x.from_code == f and x.to_code == t]
         if cands:
             ap.install_from_path(cands[0].download())
-            installed.add(t)
+            installed.add((f, t))
             print(f"  {f}->{t} 完成")
+        else:
+            raise RuntimeError(f"找不到語言模型 {f}->{t}")
     print("✅ 語言模型下載完成")
 PYEOF
 
@@ -64,4 +65,4 @@ echo "===== [5/6] 前置處理（專名音譯 / 食物查表 / 符號保留）==
 "$PY" preprocess.py
 
 echo "===== [6/6] 開始翻譯（斷點續傳，可隨時 Ctrl-C）====="
-exec "$PY" offline_translate.py
+exec "$PY" offline_translate.py "$@"

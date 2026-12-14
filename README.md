@@ -108,3 +108,7 @@ python3 update_data.py --source-only
 ```
 
 下載觀光署最新的景點、活動、餐飲 ZIP 到 `data/` 根目錄，並更新 `data/zh/` 的 JSON。
+
+## GitHub Actions 自動更新
+
+`.github/workflows/update-tourism-data.yml` 會在隔週星期一（台灣時間 08:00）下載三個官方 ZIP，更新 `data/zh/`，再用 Argos 翻譯並打包 `en`、`ja`、`ko`、`th`、`vi`、`ms`、`fil`、`hi`、`id`、`es`，最後自動提交回目前分支。也可以在 GitHub Actions 頁面使用 `workflow_dispatch` 立即執行。

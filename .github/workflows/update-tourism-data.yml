@@ -1,0 +1,141 @@
+name: Update tourism data
+
+on:
+  schedule:
+    # UTC Monday 00:00 = Asia/Taipei Monday 08:00.
+    - cron: '0 0 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-tourism-data
+  cancel-in-progress: false
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.schedule.outputs.run }}
+      revision: ${{ steps.revision.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check fortnightly schedule
+        id: schedule
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import date, datetime
+          from zoneinfo import ZoneInfo
+          today = datetime.now(ZoneInfo('Asia/Taipei')).date()
+          due = today.weekday() == 0 and (today - date(2026, 12, 14)).days % 14 == 0
+          run = os.environ['EVENT_NAME'] == 'workflow_dispatch' or due
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'run={str(run).lower()}\n')
+          PY
+      - name: Record checkout revision
+        id: revision
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Download and validate Chinese sources
+        if: steps.schedule.outputs.run == 'true'
+        run: python update_data.py --source-only
+      - uses: actions/upload-artifact@v4
+        if: steps.schedule.outputs.run == 'true'
+        with:
+          name: tourism-source
+          path: |
+            data/*-json.zip
+            data/zh/*.json
+          retention-days: 7
+
+  translate:
+    needs: source
+    if: needs.source.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [en, ja, ko, th, vi, ms, fil, hi, id, es]
+    env:
+      ARGOS_STRICT: '1'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.revision }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/_translations
+          key: tourism-translations-v1-${{ matrix.language }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tourism-translations-v1-${{ matrix.language }}-
+      - name: Recover published translations before replacing Chinese sources
+        run: python scripts/seed_tourism_translations.py en "${{ matrix.language }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tourism-source
+          path: data
+      - name: Translate and package language
+        run: bash run.sh "${{ matrix.language }}"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: data/_translations
+          key: tourism-translations-v1-${{ matrix.language }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tourism-${{ matrix.language }}
+          path: data/${{ matrix.language }}/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: tourism-log-${{ matrix.language }}
+          path: data/translate.log
+          retention-days: 7
+
+  publish:
+    needs: [source, translate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.revision }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: tourism-source
+          path: data
+      - name: Download translated datasets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for language in en ja ko th vi ms fil hi id es; do
+            gh run download "$GITHUB_RUN_ID" --name "tourism-$language" --dir "data/$language"
+          done
+      - name: Commit and push updated datasets
+        env:
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/*-json.zip data/zh data/en data/ja data/ko data/th data/vi data/ms data/fil data/hi data/id data/es
+          if git diff --cached --quiet; then
+            echo 'No data changes.'
+            exit 0
+          fi
+          git commit -m 'chore: update tourism data and all translations'
+          git fetch origin "$TARGET_BRANCH"
+          git rebase "origin/$TARGET_BRANCH"
+          git push origin "HEAD:$TARGET_BRANCH"

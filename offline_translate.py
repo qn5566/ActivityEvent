@@ -61,6 +61,8 @@ def argos_segmented(text, src, dst):
         try:
             result.append(argos(chunk.strip(), src, dst))
         except Exception:
+            if os.environ.get("ARGOS_STRICT") == "1":
+                raise
             result.append(chunk)  # 失敗保留原文，不中斷
     return "\n".join(result)
 
@@ -69,6 +71,8 @@ def safe_translate(text, src, dst):
     try:
         return argos_segmented(text, src, dst)
     except Exception:
+        if os.environ.get("ARGOS_STRICT") == "1":
+            raise
         return text  # 失敗保留原文
 
 
@@ -166,7 +170,8 @@ def main():
         # 3. 套用 + 打包
         log("翻譯完成，開始套用與打包 ...")
         for folder in folders:
-            translate.build_language(folder)
+            if not translate.build_language(folder):
+                raise RuntimeError(f"{folder} 翻譯尚未完成")
         log("=== 全部完成 ===")
     finally:
         try:
