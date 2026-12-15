@@ -57,14 +57,14 @@ bash run.sh
 
 複製這幾個東西即可（模型與依賴不用搬，`run.sh` 會自動處理）：
 
-- 程式碼：`run.sh`、`preprocess.py`、`offline_translate.py`、`translate.py`、`update_data.py`、`README.md`
+- 程式碼：`run.sh`、`preprocess.py`、`offline_translate.py`、`translate.py`、`translation_io.py`、`update_data.py`、`README.md`
 - 資料：`data/zh/`（原始中文）、`data/glossary.json`（食物/物種查表）、`data/_translations/`（翻譯成果，搬了才可斷點續傳）
 
 一鍵打包（在舊電腦執行）：
 
 ```sh
 tar czf /tmp/activityevent_migrate.tar.gz \
-  run.sh preprocess.py offline_translate.py translate.py update_data.py README.md \
+  run.sh preprocess.py offline_translate.py translate.py translation_io.py update_data.py README.md \
   data/zh data/glossary.json data/_translations
 ```
 
@@ -93,6 +93,8 @@ python3 preprocess.py --force     # 連已有人工值也覆寫（謹慎）
 - 英文保留人工翻譯（地名、景點名、地址等），描述用離線翻譯補齊；其餘語言從英文中轉。
 - 對照表存於 `data/_translations/<lang>.json`，斷點續傳靠它。
 - 單一語言完成後自動打包：`Attraction` 三個 JSON 合併為 `Attraction-json.zip`，`Event`、`Restaurant` 各自打包。
+- JSON 與翻譯對照表只在內容改變時寫入；ZIP 比對內部檔案內容，相同時保留原檔與修改時間。變更先寫入同目錄暫存檔，ZIP 檢查完整性後才替換舊版，減少重複覆寫並避免中斷造成半成品。`content/` 翻譯 JSON 亦採用相同寫法。
+- 此方式減少不必要的檔案操作，但不保證 Sophos CryptoGuard 不再告警。若仍觸發，請由 IT 依事件詳情確認誤判及適當的處理方式。
 
 ## 只翻譯部分語言 / 手動打包
 

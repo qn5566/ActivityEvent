@@ -23,6 +23,8 @@ import sys
 import time
 from pathlib import Path
 
+from translation_io import write_text_if_changed
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import content_translate as ct  # noqa: E402
 import argostranslate.translate  # noqa: E402
@@ -117,11 +119,8 @@ def load_table(folder):
 
 
 def save_table(path, table):
-    """原子寫入：先寫暫存檔再 rename。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(table, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    """只儲存有變動的對照表，完整寫好後才原子替換。"""
+    return write_text_if_changed(path, json.dumps(table, ensure_ascii=False, indent=1))
 
 
 def progress_str(done, total, start):
@@ -151,7 +150,6 @@ def fill_language(folder, src_lang, dst_lang, source_table=None):
         if i % 50 == 0 or i == len(missing):
             save_table(path, table)
             log(f"  {folder}: {progress_str(i, len(missing), start)}")
-    save_table(path, table)
     log(f"語言 {folder} 完成，共 {len(table)} 筆")
 
 

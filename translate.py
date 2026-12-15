@@ -19,9 +19,10 @@
 import argparse
 import json
 import sys
-import zipfile
 from datetime import datetime
 from pathlib import Path
+
+from translation_io import write_text_if_changed, write_zip_if_changed
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 SOURCE_DIR = DATA_DIR / "zh"
@@ -93,10 +94,9 @@ def read_json(path):
 
 
 def write_json(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        json.dump(data, handle, ensure_ascii=False, separators=(",", ":"))
-        handle.write("\n")
+    return write_text_if_changed(
+        path, json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n"
+    )
 
 
 def load_translations(language):
@@ -129,7 +129,8 @@ def build_language(folder, force=False):
         content = translated_copy(document, translations)
         if isinstance(content, dict) and "Language" in content:
             content["Language"] = language
-        write_json(language_dir / name, content)
+        if not write_json(language_dir / name, content):
+            log(f"  內容未變，保留 {name}")
 
     log("打包 ZIP ...")
     for zip_name, files in ZIP_GROUPS.items():
@@ -137,12 +138,10 @@ def build_language(folder, force=False):
         if not existing:
             log(f"  略過 {zip_name}（無對應 JSON）")
             continue
-        log(f"  建立 {zip_name} <- {', '.join(existing)}")
+        log(f"  檢查 {zip_name} <- {', '.join(existing)}")
         zip_path = language_dir / zip_name
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
-            for f in existing:
-                archive.write(language_dir / f, arcname=f)
-        log(f"  完成 {zip_path}")
+        changed = write_zip_if_changed(zip_path, [language_dir / f for f in existing])
+        log(f"  {'完成' if changed else '內容未變，保留'} {zip_path}")
     log(f"=== {folder} 套用與打包完成 ===")
     return True
 

@@ -21,6 +21,8 @@ from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
+from translation_io import write_text_if_changed
+
 CONTENT_DIR = Path(__file__).resolve().parent / "content"
 SOURCE_DIR = CONTENT_DIR / "zh"
 TRANSLATION_DIR = CONTENT_DIR / "_translations"
@@ -237,10 +239,9 @@ def read_json(path):
 
 
 def write_json(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        json.dump(data, handle, ensure_ascii=False, separators=(",", ":"))
-        handle.write("\n")
+    return write_text_if_changed(
+        path, json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n"
+    )
 
 
 def load_translations(language):
